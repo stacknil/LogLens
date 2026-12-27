@@ -268,7 +268,7 @@ int main(int argc, char* argv[]) {
             parsed.warnings,
             app_config.detector.auth_signal_mappings};
 
-        loglens::write_reports(report_data, options.output_directory, options.emit_csv);
+        loglens::write_reports(report_data, options.output_directory, options.emit_csv, options.config_path);
 
         std::cout << "Parsed events: " << parsed.events.size() << '\n';
         std::cout << "Findings: " << findings.size() << '\n';

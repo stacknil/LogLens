@@ -251,6 +251,27 @@ int main(int argc, char* argv[]) {
     expect(!std::filesystem::exists(journalctl_out / "warnings.csv"),
            "did not expect journalctl warnings.csv without explicit csv flag");
 
+    for (const bool protect_config : {false, true}) {
+        const auto alias_dir = output_dir / (protect_config ? "config_alias" : "input_alias");
+        std::filesystem::create_directories(alias_dir);
+        const auto original = protect_config ? sample_config : sample_log;
+        const auto alias = alias_dir / (protect_config ? "report.json" : "warnings.csv");
+        std::filesystem::copy_file(original, alias);
+        const auto output = alias_dir / "stdout.txt";
+        const auto error = alias_dir / "stderr.txt";
+        const int status = std::system(build_command(
+            quote_argument(loglens_exe) + " --csv --config "
+            + quote_argument(protect_config ? alias : sample_config) + " "
+            + quote_argument(protect_config ? sample_log : alias) + " " + quote_argument(alias_dir),
+            &output, &error).c_str());
+        expect(status != 0, "expected a report/input conflict to fail");
+        expect(read_file(output).empty(), "report conflict printed a success summary");
+        expect(read_file(error).find(alias.filename().string()) != std::string::npos,
+               "report conflict must identify the destination");
+        expect(read_file(alias) == read_file(original), "report conflict modified an input");
+        expect(!std::filesystem::exists(alias_dir / "report.md"), "report conflict wrote an earlier file");
+    }
+
     const auto directory_input = output_dir / "directory_input";
     std::filesystem::create_directories(directory_input);
     const std::array report_names{"report.md", "report.json", "findings.csv", "warnings.csv"};

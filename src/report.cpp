@@ -209,6 +209,25 @@ std::string escape_csv(std::string_view value) {
     return escaped;
 }
 
+void check_report_target(const std::filesystem::path& path, std::vector<std::filesystem::path>& protected_files) {
+    // An absent name is safe to create. A dangling symlink could start resolving
+    // as soon as another report is written, so inspect the link itself first.
+    if (!std::filesystem::exists(std::filesystem::symlink_status(path))) {
+        return;
+    }
+    if (!std::filesystem::is_regular_file(path)) {
+        throw std::runtime_error("expected a regular report file: " + path.filename().string());
+    }
+
+    for (const auto& other : protected_files) {
+        if (!other.empty() && std::filesystem::exists(other) && std::filesystem::equivalent(path, other)) {
+            throw std::runtime_error("report path conflicts with an input or another report: "
+                                     + path.filename().string());
+        }
+    }
+    protected_files.push_back(path);
+}
+
 void write_text_file(const std::filesystem::path& path, std::string_view content,
                      std::ios::openmode mode = std::ios::out) {
     std::ofstream output(path, mode);
@@ -834,14 +853,34 @@ std::string render_warnings_csv(const ReportData& data) {
     return output.str();
 }
 
-void write_reports(const ReportData& data, const std::filesystem::path& output_directory, bool emit_csv) {
+void write_reports(const ReportData& data,
+                   const std::filesystem::path& output_directory,
+                   bool emit_csv,
+                   const std::optional<std::filesystem::path>& config_path) {
     ensure_output_directory(output_directory);
 
-    write_text_file(output_directory / "report.md", render_markdown_report(data));
-    write_text_file(output_directory / "report.json", render_json_report(data));
-
+    const auto markdown_path = output_directory / "report.md";
+    const auto json_path = output_directory / "report.json";
     const auto findings_csv_path = output_directory / "findings.csv";
     const auto warnings_csv_path = output_directory / "warnings.csv";
+
+    std::vector<std::filesystem::path> protected_files{data.input_path};
+    if (config_path) {
+        protected_files.push_back(*config_path);
+    }
+    if (!emit_csv) {
+        protected_files.push_back(findings_csv_path);
+        protected_files.push_back(warnings_csv_path);
+    }
+    check_report_target(markdown_path, protected_files);
+    check_report_target(json_path, protected_files);
+    if (emit_csv) {
+        check_report_target(findings_csv_path, protected_files);
+        check_report_target(warnings_csv_path, protected_files);
+    }
+
+    write_text_file(markdown_path, render_markdown_report(data));
+    write_text_file(json_path, render_json_report(data));
     if (!emit_csv) {
         return;
     }
