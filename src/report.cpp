@@ -16,12 +16,14 @@
 namespace loglens {
 namespace {
 
+using EventCounts = std::vector<std::pair<EventType, std::size_t>>;
+
 struct HostSummary {
     std::string hostname;
     std::size_t parsed_event_count = 0;
     std::size_t finding_count = 0;
     std::size_t warning_count = 0;
-    std::vector<std::pair<EventType, std::size_t>> event_counts;
+    EventCounts event_counts;
 };
 
 void append_unicode_escape(std::string& output, unsigned char value) {
@@ -278,8 +280,8 @@ std::vector<ParseWarning> sorted_warnings(const std::vector<ParseWarning>& warni
     return ordered;
 }
 
-std::vector<std::pair<EventType, std::size_t>> build_event_counts(const std::vector<Event>& events) {
-    std::vector<std::pair<EventType, std::size_t>> counts = {
+EventCounts empty_event_counts() {
+    return {
         {EventType::SshFailedPassword, 0},
         {EventType::SshAcceptedPassword, 0},
         {EventType::SshAcceptedPublicKey, 0},
@@ -295,22 +297,27 @@ std::vector<std::pair<EventType, std::size_t>> build_event_counts(const std::vec
         {EventType::SudoPolicyDenied, 0},
         {EventType::SuAuthFailure, 0},
         {EventType::Unknown, 0}};
+}
 
-    for (const auto& event : events) {
-        for (auto& [type, count] : counts) {
-            if (type == event.event_type) {
-                ++count;
-                break;
-            }
+void count_event(EventCounts& counts, EventType event_type) {
+    for (auto& [type, count] : counts) {
+        if (type == event_type) {
+            ++count;
+            return;
         }
     }
+}
 
-    counts.erase(
-        std::remove_if(counts.begin(), counts.end(), [](const auto& entry) {
-            return entry.second == 0;
-        }),
-        counts.end());
+void omit_zero_counts(EventCounts& counts) {
+    std::erase_if(counts, [](const auto& entry) { return entry.second == 0; });
+}
 
+EventCounts build_event_counts(const std::vector<Event>& events) {
+    auto counts = empty_event_counts();
+    for (const auto& event : events) {
+        count_event(counts, event.event_type);
+    }
+    omit_zero_counts(counts);
     return counts;
 }
 
@@ -425,40 +432,15 @@ bool is_matching_finding_signal(const Finding& finding, const AuthSignal& signal
     }
 }
 
-std::vector<HostSummary> build_host_summaries(const ReportData& data) {
-    std::unordered_map<std::string, HostSummary> summaries_by_host;
-
-    for (const auto& event : data.events) {
-        if (event.hostname.empty()) {
-            continue;
-        }
-
-        auto& summary = summaries_by_host[event.hostname];
-        summary.hostname = event.hostname;
-        ++summary.parsed_event_count;
-    }
-
-    for (const auto& warning : data.warnings) {
-        if (warning.hostname.empty()) {
-            continue;
-        }
-        auto& summary = summaries_by_host[warning.hostname];
-        summary.hostname = warning.hostname;
-        ++summary.warning_count;
-    }
-
-    if (summaries_by_host.size() <= 1) {
-        return {};
+void count_host_findings(const ReportData& data, std::unordered_map<std::string, HostSummary>& summaries_by_host) {
+    if (data.findings.empty()) {
+        return;
     }
 
     std::unordered_map<std::size_t, std::string> hostname_by_event_line;
     hostname_by_event_line.reserve(data.events.size());
-    std::unordered_map<std::string, std::vector<Event>> events_by_host;
-    events_by_host.reserve(summaries_by_host.size());
-
     for (const auto& event : data.events) {
         hostname_by_event_line.emplace(event.line_number, event.hostname);
-        events_by_host[event.hostname].push_back(event);
     }
 
     const auto signals = build_auth_signals(data.events, data.auth_signal_mappings);
@@ -480,14 +462,42 @@ std::vector<HostSummary> build_host_summaries(const ReportData& data) {
             ++summaries_by_host[hostname].finding_count;
         }
     }
+}
 
+std::vector<HostSummary> build_host_summaries(const ReportData& data) {
+    std::unordered_map<std::string, HostSummary> summaries_by_host;
+
+    for (const auto& event : data.events) {
+        if (event.hostname.empty()) {
+            continue;
+        }
+
+        auto& summary = summaries_by_host[event.hostname];
+        if (summary.event_counts.empty()) {
+            summary.event_counts = empty_event_counts();
+        }
+        count_event(summary.event_counts, event.event_type);
+        ++summary.parsed_event_count;
+    }
+
+    for (const auto& warning : data.warnings) {
+        if (warning.hostname.empty()) {
+            continue;
+        }
+        auto& summary = summaries_by_host[warning.hostname];
+        ++summary.warning_count;
+    }
+
+    if (summaries_by_host.size() <= 1) {
+        return {};
+    }
+
+    count_host_findings(data, summaries_by_host);
     std::vector<HostSummary> summaries;
     summaries.reserve(summaries_by_host.size());
     for (auto& [hostname, summary] : summaries_by_host) {
-        const auto events_it = events_by_host.find(hostname);
-        if (events_it != events_by_host.end()) {
-            summary.event_counts = build_event_counts(events_it->second);
-        }
+        summary.hostname = hostname;
+        omit_zero_counts(summary.event_counts);
         summaries.push_back(std::move(summary));
     }
 
