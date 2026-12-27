@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iomanip>
+#include <set>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -25,7 +26,6 @@ struct MultiUserWindowSelection {
     std::size_t end = 0;
     std::size_t event_count = 0;
     std::size_t distinct_username_count = 0;
-    std::vector<std::string> usernames;
     bool matched = false;
 };
 
@@ -175,12 +175,6 @@ MultiUserWindowSelection best_multi_user_window(const std::vector<const AuthSign
             selection.end = end;
             selection.event_count = event_count;
             selection.distinct_username_count = distinct_username_count;
-            selection.usernames.clear();
-            selection.usernames.reserve(username_counts.size());
-            for (const auto& [username, _] : username_counts) {
-                selection.usernames.push_back(username);
-            }
-            std::sort(selection.usernames.begin(), selection.usernames.end());
             selection.matched = true;
         }
     }
@@ -352,13 +346,21 @@ std::vector<Finding> detect_multi_user(const std::vector<AuthSignal>& signals, c
     for (const auto& [ip, group] : grouped) {
         const auto ordered = sort_signals_by_time(group);
         for (const auto& [segment_start, segment_end] : activity_segments(ordered, config.multi_user_probing.window)) {
-            auto episode = best_multi_user_window(
+            const auto episode = best_multi_user_window(
                 ordered,
                 segment_start,
                 segment_end,
                 config.multi_user_probing.window);
 
             if (episode.matched && episode.distinct_username_count >= config.multi_user_probing.threshold) {
+                // Only materialize the usernames for the winning window of a reported episode.
+                std::set<std::string_view> usernames;
+                for (std::size_t i = episode.start; i <= episode.end; ++i) {
+                    const auto& username = ordered[i]->username;
+                    if (!username.empty()) {
+                        usernames.insert(username);
+                    }
+                }
                 findings.push_back(make_multi_user_finding(
                     ip,
                     episode.event_count,
@@ -366,7 +368,7 @@ std::vector<Finding> detect_multi_user(const std::vector<AuthSignal>& signals, c
                     episode.distinct_username_count,
                     ordered[episode.start]->timestamp,
                     ordered[episode.end]->timestamp,
-                    std::move(episode.usernames),
+                    std::vector<std::string>(usernames.begin(), usernames.end()),
                     config.multi_user_probing.window,
                     evidence_event_ids_for_window(ordered, episode.start, episode.end)));
             }

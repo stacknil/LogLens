@@ -3,7 +3,10 @@
 This document records a local performance envelope for LogLens. It is a
 reviewer aid, not a throughput guarantee or service-level objective.
 
-The benchmark measures the offline CLI path:
+For a Linux comparison of two detector revisions, see
+[multi-user window selection](#multi-user-window-selection).
+
+The Windows benchmark measures the offline CLI path:
 
 - parse sanitized `syslog_legacy` input
 - normalize events and parser warnings
@@ -110,3 +113,70 @@ change with:
 
 Parser observability remains part of the measured path: unsupported lines are
 reported as warnings and telemetry rather than being silently dropped.
+
+## Multi-user window selection
+
+When each failed attempt introduces a new username, every prefix can become
+the best window. The baseline copied and sorted the current names on each
+update. On the 4,096-user input, the detector copied 8,390,656 names.
+The candidate tracks the winning bounds and counts, then collects sorted,
+nonempty names from the winning window once per qualifying episode.
+
+### Reproduce the comparison
+
+Run from a full clone on Linux with GCC, CMake, Ninja, Python 3 and GNU time
+at `/usr/bin/time`. Both revisions are pinned so later detector changes do
+not affect the comparison. Use a native filesystem for the temporary folder.
+
+```bash
+set -euo pipefail
+bench=$(mktemp -d)
+mkdir "$bench/base" "$bench/candidate"
+git archive f2def53c35bd35f41c123ce72f25863655e564a8 | tar -x -C "$bench/base"
+git archive 15adfdc6d095250e9012bb3ba554ef51fc9dc61c | tar -x -C "$bench/candidate"
+for version in base candidate; do
+  cmake -S "$bench/$version" -B "$bench/build-$version" -G Ninja \
+    -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DLOGLENS_WARNINGS_AS_ERRORS=ON
+  cmake --build "$bench/build-$version" --target loglens -j2
+done
+python3 "$bench/candidate/scripts/benchmark-multi-user.py" \
+  --baseline "$bench/build-base/loglens" --candidate "$bench/build-candidate/loglens" \
+  --output "$bench/results"
+echo "$bench/results/results.json"
+```
+
+The [benchmark](../scripts/benchmark-multi-user.py) pins both builds to the
+same logical CPU. For each input it warms up each binary once, then alternates
+the starting build over six pairs. Wall time includes process startup, parsing,
+detection and all four report writes. Input generation and validation are
+outside the timed interval. `results.json` retains individual samples and
+medians. The run stops on a nonzero exit, unexpected counts or any byte
+difference from the baseline's JSON, Markdown or two CSV files for that input.
+
+The first six inputs use one source, eight attempts per second and fixed-width
+usernames. Each yields one brute-force and one multi-user finding. The last two
+use one username and one attempt per second. Repeated sources are 1,024 seconds
+apart, so both controls yield zero findings. Each pair at a given size has
+identical timestamps and byte counts.
+
+### Observations
+
+Local medians on WSL2 x86-64, native ext4, GCC 13.3.0, CMake 3.28.3 and Python
+3.12.3. RSS is the median of per-process peaks from GNU time. The largest
+change occurs when a single source accumulates many distinct usernames.
+Small timing differences in the controls are sensitive to startup and host load.
+
+| Lines | Users | Sources | Base ms | Candidate ms | Base RSS KiB | Candidate RSS KiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 8 | 1 | 3.91 | 4.07 | 5,136 | 5,154 |
+| 1,024 | 1,024 | 1 | 59.04 | 5.38 | 5,408 | 5,522 |
+| 2,048 | 8 | 1 | 5.67 | 5.55 | 5,936 | 5,902 |
+| 2,048 | 2,048 | 1 | 244.83 | 6.45 | 6,168 | 6,206 |
+| 4,096 | 8 | 1 | 9.02 | 8.51 | 7,696 | 7,714 |
+| 4,096 | 4,096 | 1 | 1,026.26 | 10.32 | 8,328 | 8,194 |
+| 65,536 | 1 | 1,024 | 79.82 | 76.70 | 43,228 | 43,332 |
+| 65,536 | 1 | 65,536 | 112.98 | 110.02 | 48,038 | 48,018 |
+
+For 4,096 distinct users the six baseline runs took 1,014–1,036 ms and the
+candidate runs took 9.77–10.65 ms. All reports matched byte for byte within
+each input case. The result applies to this synthetic workload.
