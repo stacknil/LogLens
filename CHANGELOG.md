@@ -2,6 +2,16 @@
 
 All notable user-visible changes should be recorded here.
 
+## v0.7.1
+
+### Changed
+
+- Multi-user probing now collects and sorts usernames once for the selected window in each qualifying episode. This reduces processing time when many distinct usernames appear from one source.
+
+### Added
+
+- Regression tests cover the selected window, ties, duplicate and empty usernames, and evidence order. The [CLI benchmark](docs/performance-envelope.md#multi-user-window-selection) compares eight synthetic inputs and checks report bytes across builds.
+
 ## v0.7.0
 
 - Stream read failures now produce an error. Calendar day overflow and malformed source addresses are rejected, and sudo command text is distinguished from log metadata.
