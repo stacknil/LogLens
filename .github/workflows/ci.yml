@@ -22,6 +22,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.14"
+
+      - name: Install Python test dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-test.txt
+
       - name: Configure
         run: >-
           cmake -S . -B build
@@ -55,7 +63,7 @@ jobs:
           -D LOGLENS_WARNINGS_AS_ERRORS=ON
 
       - name: Build fuzz target
-        run: cmake --build build-fuzz --target fuzz_parser --config RelWithDebInfo
+        run: cmake --build build-fuzz --target fuzz_parser fuzz_pipeline --config RelWithDebInfo
 
       - name: Run bounded parser fuzz smoke
         run: >-
@@ -64,3 +72,14 @@ jobs:
           -max_len=1024
           -timeout=2
           tests/fuzz/corpus/parser
+
+      - name: Generate synthetic sequence seeds
+        run: python3 scripts/generate-adversarial-corpus.py --output build-fuzz/corpus
+
+      - name: Run bounded semantic pipeline fuzz smoke
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: >-
+          ./build-fuzz/fuzz_pipeline -seed=129130 -runs=2000
+          -max_len=97 -timeout=3 -rss_limit_mb=1024 build-fuzz/corpus/pipeline

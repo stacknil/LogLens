@@ -4,6 +4,7 @@
 #include "signal.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -125,6 +126,41 @@ std::vector<loglens::Event> build_two_bruteforce_episode_events() {
         "Mar 10 15:02:00 example-host sshd[2008]: Failed password for user001 from 203.0.113.10 port 53003 ssh2\n"
         "Mar 10 15:03:00 example-host sshd[2009]: Failed password for user001 from 203.0.113.10 port 53004 ssh2\n"
         "Mar 10 15:04:00 example-host sshd[2010]: Failed password for user001 from 203.0.113.10 port 53005 ssh2\n");
+}
+
+std::vector<loglens::Event> build_continuous_background_two_peaks_events() {
+    return parse_events(
+        make_syslog_config(),
+        "Mar 10 09:00:00 example-host sshd[2401]: Failed password for user001 from 203.0.113.77 port 54001 ssh2\n"
+        "Mar 10 09:00:30 example-host sshd[2402]: Failed password for user001 from 203.0.113.77 port 54002 ssh2\n"
+        "Mar 10 09:01:00 example-host sshd[2403]: Failed password for user001 from 203.0.113.77 port 54003 ssh2\n"
+        "Mar 10 09:01:30 example-host sshd[2404]: Failed password for user001 from 203.0.113.77 port 54004 ssh2\n"
+        "Mar 10 09:02:00 example-host sshd[2405]: Failed password for user001 from 203.0.113.77 port 54005 ssh2\n"
+        "Mar 10 09:11:00 example-host sshd[2406]: Failed password for user001 from 203.0.113.77 port 54006 ssh2\n"
+        "Mar 10 09:20:00 example-host sshd[2407]: Failed password for user001 from 203.0.113.77 port 54007 ssh2\n"
+        "Mar 10 09:29:00 example-host sshd[2408]: Failed password for user001 from 203.0.113.77 port 54008 ssh2\n"
+        "Mar 10 09:38:00 example-host sshd[2409]: Failed password for user001 from 203.0.113.77 port 54009 ssh2\n"
+        "Mar 10 09:47:00 example-host sshd[2410]: Failed password for user001 from 203.0.113.77 port 54010 ssh2\n"
+        "Mar 10 09:56:00 example-host sshd[2411]: Failed password for user001 from 203.0.113.77 port 54011 ssh2\n"
+        "Mar 10 09:56:30 example-host sshd[2412]: Failed password for user001 from 203.0.113.77 port 54012 ssh2\n"
+        "Mar 10 09:57:00 example-host sshd[2413]: Failed password for user001 from 203.0.113.77 port 54013 ssh2\n"
+        "Mar 10 09:57:30 example-host sshd[2414]: Failed password for user001 from 203.0.113.77 port 54014 ssh2\n"
+        "Mar 10 09:58:00 example-host sshd[2415]: Failed password for user001 from 203.0.113.77 port 54015 ssh2\n");
+}
+
+std::vector<loglens::Event> build_isolated_dense_bursts_events() {
+    return parse_events(
+        make_syslog_config(),
+        "Mar 11 09:00:00 example-host sshd[2501]: Failed password for user001 from 203.0.113.78 port 55001 ssh2\n"
+        "Mar 11 09:00:30 example-host sshd[2502]: Failed password for user001 from 203.0.113.78 port 55002 ssh2\n"
+        "Mar 11 09:01:00 example-host sshd[2503]: Failed password for user001 from 203.0.113.78 port 55003 ssh2\n"
+        "Mar 11 09:01:30 example-host sshd[2504]: Failed password for user001 from 203.0.113.78 port 55004 ssh2\n"
+        "Mar 11 09:02:00 example-host sshd[2505]: Failed password for user001 from 203.0.113.78 port 55005 ssh2\n"
+        "Mar 11 09:20:00 example-host sshd[2506]: Failed password for user001 from 203.0.113.78 port 55006 ssh2\n"
+        "Mar 11 09:20:30 example-host sshd[2507]: Failed password for user001 from 203.0.113.78 port 55007 ssh2\n"
+        "Mar 11 09:21:00 example-host sshd[2508]: Failed password for user001 from 203.0.113.78 port 55008 ssh2\n"
+        "Mar 11 09:21:30 example-host sshd[2509]: Failed password for user001 from 203.0.113.78 port 55009 ssh2\n"
+        "Mar 11 09:22:00 example-host sshd[2510]: Failed password for user001 from 203.0.113.78 port 55010 ssh2\n");
 }
 
 std::vector<loglens::Event> build_two_multi_user_episode_events() {
@@ -359,6 +395,48 @@ void test_bruteforce_emits_multiple_episodes_for_same_source() {
            "expected second brute-force episode evidence ids");
 }
 
+void test_production_detector_matches_continuous_background_baseline() {
+    const loglens::Detector detector;
+    const auto findings = detector.analyze(build_continuous_background_two_peaks_events());
+    const auto episodes = find_findings(findings, loglens::FindingType::BruteForce, "203.0.113.77");
+
+    expect(episodes.size() == 1, "expected the v0.6 baseline to select one brute-force episode");
+    expect(episodes[0]->episode_index == 1, "expected the production baseline episode index");
+    expect(episodes[0]->observed_count == 5, "expected the production baseline observed count");
+    expect(episodes[0]->event_count == 5, "expected the production baseline evidence count");
+    expect(episodes[0]->finding_id == "finding:brute_force:584fd14b544a7959",
+           "expected production finding identity to match the committed research baseline");
+    expect(loglens::format_timestamp(episodes[0]->first_seen) == "2026-03-10 09:00:00",
+           "expected production baseline window start");
+    expect(loglens::format_timestamp(episodes[0]->last_seen) == "2026-03-10 09:02:00",
+           "expected production baseline window end");
+    expect((episodes[0]->evidence_event_ids == std::vector<std::string>{
+               "line:1", "line:2", "line:3", "line:4", "line:5"}),
+           "expected production baseline evidence ids");
+}
+
+void test_production_detector_matches_isolated_bursts_baseline() {
+    const loglens::Detector detector;
+    const auto findings = detector.analyze(build_isolated_dense_bursts_events());
+    const auto episodes = find_findings(findings, loglens::FindingType::BruteForce, "203.0.113.78");
+
+    expect(episodes.size() == 2, "expected the v0.6 baseline to retain two isolated episodes");
+    expect((std::vector<std::string>{episodes[0]->finding_id, episodes[1]->finding_id}
+            == std::vector<std::string>{
+                "finding:brute_force:883357c5e7697574",
+                "finding:brute_force:ba242483f59f6f4e"}),
+           "expected production finding identities to match the isolated-burst baseline");
+    expect((std::vector<std::size_t>{episodes[0]->episode_index, episodes[1]->episode_index}
+            == std::vector<std::size_t>{1, 2}),
+           "expected production baseline episode indexes");
+    expect((episodes[0]->evidence_event_ids == std::vector<std::string>{
+               "line:1", "line:2", "line:3", "line:4", "line:5"}),
+           "expected first production baseline evidence ids");
+    expect((episodes[1]->evidence_event_ids == std::vector<std::string>{
+               "line:6", "line:7", "line:8", "line:9", "line:10"}),
+           "expected second production baseline evidence ids");
+}
+
 void test_multi_user_emits_multiple_episodes_for_same_source() {
     const auto events = build_two_multi_user_episode_events();
     const loglens::Detector detector;
@@ -391,6 +469,80 @@ void test_multi_user_emits_multiple_episodes_for_same_source() {
            "expected second multi-user episode start");
     expect(loglens::format_timestamp(episodes[1]->last_seen) == "2026-03-10 15:02:00",
            "expected second multi-user episode end");
+}
+
+loglens::Event failed_attempt(std::size_t line, int seconds, std::string_view username) {
+    loglens::Event event;
+    event.line_number = line;
+    event.timestamp = std::chrono::sys_seconds{std::chrono::seconds{seconds}};
+    event.event_type = loglens::EventType::SshFailedPassword;
+    event.source_ip = "203.0.113.10";
+    event.username = username;
+    return event;
+}
+
+void test_multi_user_names_come_from_the_winning_window() {
+    // One continuous episode. The winning window spans exactly 900 seconds.
+    const auto findings = loglens::Detector{}.analyze({
+        failed_attempt(1, 0, "before"),
+        failed_attempt(2, 1799, "user-d"),
+        failed_attempt(3, 901, "user-a"),
+        failed_attempt(4, 902, "user-b"),
+        failed_attempt(5, 899, "user-z"),
+        failed_attempt(6, 902, "user-a"),
+        failed_attempt(7, 903, ""),
+        failed_attempt(8, 1800, "user-d"),
+        failed_attempt(9, 1804, "after")});
+    const auto matches = find_findings(findings, loglens::FindingType::MultiUserProbing, "203.0.113.10");
+    expect(matches.size() == 1, "expected one multi-user episode");
+    const auto& winner = *matches.front();
+    expect(winner.observed_count == 4 && winner.event_count == 6,
+           "duplicate and unnamed attempts contribute evidence without adding names");
+    expect(winner.usernames == std::vector<std::string>{"user-a", "user-b", "user-d", "user-z"},
+           "expected sorted unique names from the selected interval");
+    expect(winner.evidence_event_ids == std::vector<std::string>{
+               "line:5", "line:3", "line:4", "line:6", "line:7", "line:2"},
+           "expected inclusive evidence ordered by timestamp and then line number");
+}
+
+void test_multi_user_ties_prefer_more_events_then_the_first_window() {
+    // Three distinct users in each of [0, 2], [1, 901] and [2, 902].
+    // The middle window wins on event count and the last window ties it.
+    const auto findings = loglens::Detector{}.analyze({
+        failed_attempt(1, 0, "user-z"),
+        failed_attempt(2, 1, "user-b"),
+        failed_attempt(3, 2, "user-a"),
+        failed_attempt(4, 901, "user-c"),
+        failed_attempt(5, 901, "user-c"),
+        failed_attempt(6, 902, "user-d")});
+    const auto* winner = find_finding(findings, loglens::FindingType::MultiUserProbing, "203.0.113.10");
+    expect(winner != nullptr, "expected a multi-user finding at the threshold");
+    expect(winner->usernames == std::vector<std::string>{"user-a", "user-b", "user-c"},
+           "expected the first equally strong window to keep its names");
+    expect(winner->evidence_event_ids == std::vector<std::string>{"line:2", "line:3", "line:4", "line:5"},
+           "expected the first four-event window");
+}
+
+void test_high_cardinality_window_keeps_all_names_and_evidence() {
+    constexpr int user_count = 1024;
+    std::vector<loglens::Event> events;
+    std::vector<std::string> expected_names;
+    std::vector<std::string> expected_ids;
+    for (int i = 0; i < user_count; ++i) {
+        const auto line = static_cast<std::size_t>(i + 1);
+        const auto username = "user-" + std::to_string(1000 + user_count - 1 - i);
+        events.push_back(failed_attempt(line, i / 8, username));
+        expected_names.push_back("user-" + std::to_string(1000 + i));
+        expected_ids.push_back("line:" + std::to_string(line));
+    }
+
+    const auto findings = loglens::Detector{}.analyze(events);
+    const auto* winner = find_finding(findings, loglens::FindingType::MultiUserProbing, "203.0.113.10");
+    expect(winner != nullptr, "expected a high-cardinality multi-user finding");
+    expect(winner->observed_count == expected_names.size() && winner->usernames == expected_names,
+           "expected every distinct username in lexical order");
+    expect(winner->event_count == events.size() && winner->evidence_event_ids == expected_ids,
+           "expected evidence to retain input order for equal timestamps");
 }
 
 void test_sudo_burst_emits_multiple_episodes_for_same_user() {
@@ -774,7 +926,12 @@ int main() {
     test_default_thresholds();
     test_custom_thresholds();
     test_bruteforce_emits_multiple_episodes_for_same_source();
+    test_production_detector_matches_continuous_background_baseline();
+    test_production_detector_matches_isolated_bursts_baseline();
     test_multi_user_emits_multiple_episodes_for_same_source();
+    test_multi_user_names_come_from_the_winning_window();
+    test_multi_user_ties_prefer_more_events_then_the_first_window();
+    test_high_cardinality_window_keeps_all_names_and_evidence();
     test_sudo_burst_emits_multiple_episodes_for_same_user();
     test_episode_identity_is_stable_for_unsorted_input_events();
     test_bruteforce_window_boundary_is_inclusive();
