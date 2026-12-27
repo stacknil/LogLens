@@ -38,6 +38,8 @@ struct ParseWarning {
     std::size_t line_number = 0;
     std::string reason;
     ParserFailureCategory category = ParserFailureCategory::KnownProgramUnknownMessage;
+    // Empty when the source header could not be validated.
+    std::string hostname{};
 };
 
 struct ParseMetadata {

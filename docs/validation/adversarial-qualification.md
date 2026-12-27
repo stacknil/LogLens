@@ -53,9 +53,10 @@ All work remains local and uncommitted.
 
 Crash freedom, parser classification, detector semantics, report validity and
 resource behavior are separate claims. Sanitizer success does not establish
-semantic correctness. Reporting determinism requires fixed explicit metadata
-and fixed input-file contents, since host warning summaries reread the source.
-Fuzz-generated paths must never select files on the host.
+semantic correctness. The pinned baseline rereads the input for host warning
+summaries. Current builds capture warning hosts during parsing. The report test
+uses both an in-memory stream and a different file at the reported path to check
+that rendering depends only on the parsed data and explicit metadata.
 
 ## Executable invariant catalog
 

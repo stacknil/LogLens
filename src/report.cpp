@@ -4,7 +4,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
-#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -397,85 +396,6 @@ std::size_t total_input_lines(const ParserQualityMetrics& quality) {
     return quality.total_lines + quality.skipped_blank_lines;
 }
 
-std::string_view trim_left(std::string_view value) {
-    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
-        value.remove_prefix(1);
-    }
-    return value;
-}
-
-std::string_view consume_token(std::string_view& input) {
-    input = trim_left(input);
-    if (input.empty()) {
-        return {};
-    }
-
-    const auto separator = input.find(' ');
-    if (separator == std::string_view::npos) {
-        const auto token = input;
-        input = {};
-        return token;
-    }
-
-    const auto token = input.substr(0, separator);
-    input.remove_prefix(separator + 1);
-    return token;
-}
-
-std::optional<std::string> extract_hostname_from_input_line(std::string_view line, InputMode input_mode) {
-    auto remaining = line;
-    switch (input_mode) {
-    case InputMode::SyslogLegacy:
-        if (consume_token(remaining).empty()
-            || consume_token(remaining).empty()
-            || consume_token(remaining).empty()) {
-            return std::nullopt;
-        }
-        break;
-    case InputMode::JournalctlShortFull:
-        if (consume_token(remaining).empty()
-            || consume_token(remaining).empty()
-            || consume_token(remaining).empty()
-            || consume_token(remaining).empty()) {
-            return std::nullopt;
-        }
-        break;
-    default:
-        return std::nullopt;
-    }
-
-    const auto hostname = consume_token(remaining);
-    if (hostname.empty()) {
-        return std::nullopt;
-    }
-
-    return std::string(hostname);
-}
-
-std::unordered_map<std::size_t, std::string> load_hostnames_by_line(const ReportData& data) {
-    std::unordered_map<std::size_t, std::string> hostnames_by_line;
-    if (data.warnings.empty()) {
-        return hostnames_by_line;
-    }
-
-    std::ifstream input(data.input_path);
-    if (!input) {
-        return hostnames_by_line;
-    }
-
-    std::string line;
-    std::size_t line_number = 0;
-    while (std::getline(input, line)) {
-        ++line_number;
-        const auto hostname = extract_hostname_from_input_line(line, data.parse_metadata.input_mode);
-        if (hostname.has_value()) {
-            hostnames_by_line.emplace(line_number, *hostname);
-        }
-    }
-
-    return hostnames_by_line;
-}
-
 bool is_matching_finding_signal(const Finding& finding, const AuthSignal& signal) {
     if (signal.timestamp < finding.first_seen || signal.timestamp > finding.last_seen) {
         return false;
@@ -518,15 +438,12 @@ std::vector<HostSummary> build_host_summaries(const ReportData& data) {
         ++summary.parsed_event_count;
     }
 
-    const auto hostnames_by_line = load_hostnames_by_line(data);
     for (const auto& warning : data.warnings) {
-        const auto hostname_it = hostnames_by_line.find(warning.line_number);
-        if (hostname_it == hostnames_by_line.end() || hostname_it->second.empty()) {
+        if (warning.hostname.empty()) {
             continue;
         }
-
-        auto& summary = summaries_by_host[hostname_it->second];
-        summary.hostname = hostname_it->second;
+        auto& summary = summaries_by_host[warning.hostname];
+        summary.hostname = warning.hostname;
         ++summary.warning_count;
     }
 
