@@ -2,23 +2,22 @@
 
 All notable user-visible changes should be recorded here.
 
-## Unreleased
-
-### Added
-
-- None yet.
+## v0.7.1
 
 ### Changed
 
-- None yet.
+- Multi-user probing now collects and sorts usernames once for the selected window in each qualifying episode. This reduces processing time when many distinct usernames appear from one source.
 
-### Fixed
+### Added
 
-- None yet.
+- Regression tests cover the selected window, ties, duplicate and empty usernames, and evidence order. The [CLI benchmark](docs/performance-envelope.md#multi-user-window-selection) compares eight synthetic inputs and checks report bytes across builds.
 
-### Docs
+## v0.7.0
 
-- None yet.
+- Stream read failures now produce an error. Calendar day overflow and malformed source addresses are rejected, and sudo command text is distinguished from log metadata.
+- Reports count all normalized authentication event types. CSV exports preserve newline bytes across platforms.
+- The [parser qualification case](docs/validation/adversarial-qualification.md) covers malformed inputs, report consumers and whole-CLI memory measurements.
+- The optional episode candidate and its evaluation tools are documented under the research materials. The default detector continues to use the released episode rules.
 
 ## v0.6.0
 

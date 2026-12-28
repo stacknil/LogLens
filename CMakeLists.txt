@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(LogLens VERSION 0.6.0 LANGUAGES CXX)
+project(LogLens VERSION 0.7.1 LANGUAGES CXX)
 
 set(
     LOGLENS_VERSION_SUFFIX
@@ -73,6 +73,11 @@ target_compile_definitions(loglens PRIVATE LOGLENS_VERSION="${LOGLENS_VERSION}")
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test_adversarial_semantics tests/test_adversarial_semantics.cpp)
+    target_link_libraries(test_adversarial_semantics PRIVATE loglens_lib)
+    loglens_enable_warnings(test_adversarial_semantics)
+    add_test(NAME adversarial_semantics COMMAND test_adversarial_semantics)
+
     add_executable(test_parser tests/test_parser.cpp)
     target_link_libraries(test_parser PRIVATE loglens_lib)
     loglens_enable_warnings(test_parser)
@@ -82,6 +87,16 @@ if(BUILD_TESTING)
     target_link_libraries(test_parser_properties PRIVATE loglens_lib)
     loglens_enable_warnings(test_parser_properties)
     add_test(NAME parser_properties COMMAND test_parser_properties)
+
+    add_executable(test_parser_streams tests/test_parser_streams.cpp)
+    target_link_libraries(test_parser_streams PRIVATE loglens_lib)
+    loglens_enable_warnings(test_parser_streams)
+    add_test(NAME parser_streams COMMAND test_parser_streams)
+
+    add_executable(test_timestamp_boundaries tests/test_timestamp_boundaries.cpp)
+    target_link_libraries(test_timestamp_boundaries PRIVATE loglens_lib)
+    loglens_enable_warnings(test_timestamp_boundaries)
+    add_test(NAME timestamp_boundaries COMMAND test_timestamp_boundaries)
 
     add_executable(test_detector tests/test_detector.cpp)
     target_link_libraries(test_detector PRIVATE loglens_lib)
@@ -116,6 +131,13 @@ if(BUILD_TESTING)
 
     find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_executable(report_adversarial_driver tests/report_adversarial_driver.cpp)
+        target_link_libraries(report_adversarial_driver PRIVATE loglens_lib)
+        loglens_enable_warnings(report_adversarial_driver)
+        add_test(NAME adversarial_reports COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_adversarial_reports.py
+            $<TARGET_FILE:report_adversarial_driver>
+            ${CMAKE_CURRENT_BINARY_DIR}/adversarial_report_output)
         add_test(
             NAME episode_candidate_research
             COMMAND
@@ -159,4 +181,18 @@ if(LOGLENS_BUILD_FUZZERS)
             -fno-omit-frame-pointer
     )
     target_link_options(fuzz_parser PRIVATE -fsanitize=fuzzer,address,undefined)
+
+    add_executable(fuzz_timestamp_day fuzz/timestamp_day_fuzz.cpp)
+    target_link_libraries(fuzz_timestamp_day PRIVATE loglens_fuzz_lib)
+    loglens_enable_warnings(fuzz_timestamp_day)
+    target_compile_options(fuzz_timestamp_day PRIVATE
+        -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(fuzz_timestamp_day PRIVATE -fsanitize=fuzzer,address,undefined)
+
+    add_executable(fuzz_pipeline fuzz/pipeline_fuzz.cpp)
+    target_link_libraries(fuzz_pipeline PRIVATE loglens_fuzz_lib)
+    loglens_enable_warnings(fuzz_pipeline)
+    target_compile_options(fuzz_pipeline PRIVATE
+        -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(fuzz_pipeline PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()

@@ -7,6 +7,12 @@ C++20 defensive log analysis CLI for Linux authentication logs, with parser cove
 
 It parses `auth.log` / `secure`-style syslog input and `journalctl --output=short-full`-style input, normalizes authentication evidence, applies configurable rule-based detections, and emits deterministic Markdown and JSON reports, with optional CSV exports for findings and warnings.
 
+The latest release, [LogLens v0.7.1](https://github.com/stacknil/LogLens/releases/tag/v0.7.1), speeds up multi-user detection when one source targets many distinct usernames. [Reproduce the CLI comparison](docs/performance-envelope.md#multi-user-window-selection).
+
+## Parser qualification
+
+[Reproduce the v0.7.0 parser qualification](docs/validation/adversarial-qualification.md) to check malformed input, stream completion, normalized records and downstream reports. The case includes a full-CLI memory measurement at three input sizes.
+
 ## Example Finding
 
 A compact finding summary is a bounded triage signal, not a compromise verdict
@@ -29,14 +35,12 @@ or attribution:
 }
 ```
 
-## Project Status
+## Review the results
 
-**Release posture:** Early reviewer-stable release with a narrow Linux authentication evidence contract. Parser and detection coverage remain intentionally narrow.
+- [Reviewer path](./docs/reviewer-path.md) and [project brief](./docs/reviewer-brief.md) for a first pass through the CLI and its evidence.
+- [Incident walkthrough](./docs/incident-style-case.md), [Linux auth case study](./docs/case-study-linux-auth-bruteforce.md), [rule catalog](./docs/rule-catalog.md) and [false-positive taxonomy](./docs/false-positive-taxonomy.md) for interpreting a finding.
+- [Parser uncertainty](./docs/case-study-parser-uncertainty-as-evidence.md), [quality gates](./docs/quality-gates.md) and [performance envelope](./docs/performance-envelope.md) for checking what the tests and measurements establish.
 
-Reviewing the project quickly? Start with [`docs/reviewer-path.md`](./docs/reviewer-path.md), [`docs/reviewer-brief.md`](./docs/reviewer-brief.md), the [`v0.5 Evidence Explainability release note`](./docs/release-v0.5.0.md), and the [`v0.6 Detection Episode Semantics release note`](./docs/release-v0.6.0.md). The [`quality gates map`](./docs/quality-gates.md) links claims to tests and fixtures. For detection reasoning, follow the [`one-page incident-style case`](./docs/incident-style-case.md), then use the full [`Linux auth brute-force case study`](./docs/case-study-linux-auth-bruteforce.md), [`rule catalog`](./docs/rule-catalog.md), and [`false-positive taxonomy`](./docs/false-positive-taxonomy.md) for depth. For local scale expectations, see the [`performance envelope`](./docs/performance-envelope.md).
-
-For a shorter external review entry point focused on uncertainty handling, read
-[How LogLens Treats Parser Uncertainty as Evidence](./docs/case-study-parser-uncertainty-as-evidence.md).
 Near-term review boundaries are tracked in the [roadmap](./ROADMAP.md).
 
 ## Why This Project Exists

@@ -85,10 +85,19 @@ std::optional<Event> AuthLogParser::parse_line(std::string_view line,
 
     auto result = parser_internal::parse_source_envelope(config_, line, line_number);
     if (result.matched && result.event.has_value()) {
-        if (auto source_ip_failure = parser_internal::classify_source_ip_failure(*result.event)) {
-            result = std::move(*source_ip_failure);
-        } else {
-            result = parser_internal::dispatch_program(*result.event);
+        const auto source = std::move(*result.event);
+        result = parser_internal::dispatch_program(source);
+        // Validate the field actually emitted by the selected handler. Opaque
+        // usernames and command arguments must not be scanned as IP metadata.
+        if (result.event.has_value()) {
+            if (!result.event->source_ip.empty()) {
+                if (auto failure = parser_internal::classify_source_ip_failure(*result.event)) {
+                    result = std::move(*failure);
+                }
+            }
+        } else if (auto failure = parser_internal::classify_source_ip_failure(source)) {
+            // Preserve malformed-source telemetry for unsupported messages.
+            result = std::move(*failure);
         }
     }
 
@@ -101,6 +110,14 @@ std::optional<Event> AuthLogParser::parse_line(std::string_view line,
 }
 
 ParseReport AuthLogParser::parse_stream(std::istream& input) const {
+    const auto check_read_state = [&input] {
+        // EOF may set failbit after the last record; badbit is never clean EOF.
+        if (input.bad() || (input.fail() && !input.eof())) {
+            throw std::ios_base::failure("unable to read input log");
+        }
+    };
+    check_read_state();
+
     ParseReport result;
     result.metadata.input_mode = config_.input_mode;
     result.metadata.timezone_present = config_.input_mode == InputMode::JournalctlShortFull;
@@ -139,6 +156,8 @@ ParseReport AuthLogParser::parse_stream(std::istream& input) const {
         category_count.first = category;
         ++category_count.second;
     }
+
+    check_read_state();
 
     if (result.quality.total_lines != 0) {
         result.quality.parse_success_rate =
