@@ -2,6 +2,21 @@
 
 All notable user-visible changes should be recorded here.
 
+## v0.7.2
+
+### Changed
+
+- Multi-host reports now look up matching signals by subject and time range. This reduces repeated scans for inputs with many findings or distinct usernames. Detector thresholds and the `loglens.report.v3` schema are unchanged.
+
+### Fixed
+
+- Warning counts by host now come from the original parse. Rendering a report no longer reopens the input, so a rotated file or one-shot stream cannot change the host attribution.
+- The CLI checks report destinations before writing. It rejects conflicts with the input log, configuration or another report. Choose distinct regular files in a stable output directory.
+
+### Added
+
+- The [multi-host benchmark](docs/performance-envelope.md#multi-host-summaries) compares one-host and two-host workloads and checks JSON, Markdown and both CSV exports byte for byte.
+
 ## v0.7.1
 
 ### Changed
