@@ -32,14 +32,20 @@ bool parse_month(std::string_view token, unsigned& month_index) {
     return false;
 }
 
+bool parse_digits(std::string_view field, int& value) {
+    // parse_int consumes the full field but also accepts a leading minus, including "-0".
+    return !field.empty() && field.front() >= '0' && field.front() <= '9'
+        && parse_int(field, value);
+}
+
 bool parse_clock_token(std::string_view token, ClockTime& time) {
     if (token.size() < 8 || token[2] != ':' || token[5] != ':') {
         return false;
     }
 
-    if (!parse_int(token.substr(0, 2), time.hour)
-        || !parse_int(token.substr(3, 2), time.minute)
-        || !parse_int(token.substr(6, 2), time.second)) {
+    if (!parse_digits(token.substr(0, 2), time.hour)
+        || !parse_digits(token.substr(3, 2), time.minute)
+        || !parse_digits(token.substr(6, 2), time.second)) {
         return false;
     }
 
@@ -97,9 +103,9 @@ bool parse_calendar_date_parts(std::string_view token,
         return false;
     }
 
-    return parse_int(token.substr(0, 4), year_value)
-        && parse_int(token.substr(5, 2), parsed_month)
-        && parse_int(token.substr(8, 2), day_value)
+    return parse_digits(token.substr(0, 4), year_value)
+        && parse_digits(token.substr(5, 2), parsed_month)
+        && parse_digits(token.substr(8, 2), day_value)
         && parsed_month >= 1 && parsed_month <= 12
         && (month_index = static_cast<unsigned>(parsed_month), true);
 }
@@ -126,14 +132,14 @@ bool parse_timezone_token(std::string_view token, std::chrono::minutes& offset) 
     int minutes_value = 0;
 
     if (digits.size() == 4) {
-        if (!parse_int(digits.substr(0, 2), parsed_hours)
-            || !parse_int(digits.substr(2, 2), minutes_value)) {
+        if (!parse_digits(digits.substr(0, 2), parsed_hours)
+            || !parse_digits(digits.substr(2, 2), minutes_value)) {
             return false;
         }
     } else {
         if (digits[2] != ':'
-            || !parse_int(digits.substr(0, 2), parsed_hours)
-            || !parse_int(digits.substr(3, 2), minutes_value)) {
+            || !parse_digits(digits.substr(0, 2), parsed_hours)
+            || !parse_digits(digits.substr(3, 2), minutes_value)) {
             return false;
         }
     }

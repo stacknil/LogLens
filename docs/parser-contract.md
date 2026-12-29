@@ -21,6 +21,11 @@ boundary.
 
 Supported timezone tokens for `journalctl_short_full` are intentionally narrow: `UTC`, `GMT`, `Z`, and numeric offsets such as `+0000` or `+00:00`.
 
+Both modes require digits in each clock field. The same rule applies to the
+fixed-width journal date and numeric offset fields. Only the offset's leading
+sign is allowed. For example, `-0000` is valid, while `08:-0:00`, `-001-03-10`
+and `+00:-0` produce an `unknown_timestamp` warning. Parsing continues on the next line.
+
 Day values must be within `1..31` before conversion to a calendar type;
 month length and leap-year validity are checked afterward. Out-of-range days
 produce `unknown_timestamp` / `invalid calendar date` warnings rather than

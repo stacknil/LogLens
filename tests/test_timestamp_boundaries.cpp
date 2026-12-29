@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -89,6 +90,46 @@ void test_calendar_controls() {
     }
 }
 
+void test_timestamp_digit_fields() {
+    using loglens::InputMode;
+    const loglens::AuthLogParser syslog({InputMode::SyslogLegacy, 2026});
+    const loglens::AuthLogParser journal({InputMode::JournalctlShortFull, std::nullopt});
+    const std::string tail = " example-host sshd[4200]: Failed password for user-a"
+                             " from 203.0.113.10 port 50101 ssh2\n";
+
+    const auto check = [&](const loglens::AuthLogParser& parser, const std::string& malformed,
+                           const std::string& valid, std::string_view reason) {
+        std::istringstream input(malformed + tail + valid + tail);
+        const auto report = parser.parse_stream(input);
+        expect(report.warnings.size() == 1 && report.events.size() == 1,
+               "expected a timestamp warning followed by a valid event for " + malformed);
+        const auto& warning = report.warnings.front();
+        expect(warning.line_number == 1 && warning.reason == reason
+               && warning.category == loglens::ParserFailureCategory::UnknownTimestamp,
+               "wrong timestamp diagnostic for " + malformed);
+        const auto expected = std::chrono::sys_days{std::chrono::year{2026}/3/10}
+            + std::chrono::hours{8} + std::chrono::minutes{30};
+        expect(report.events.front().line_number == 2 && report.events.front().timestamp == expected,
+               "timestamp or provenance changed for " + valid);
+        expect(report.quality.total_lines == 2 && report.quality.parsed_lines == 1
+               && report.quality.unparsed_lines == 1, "timestamp accounting changed");
+    };
+
+    for (const std::string clock : {"-0:30:00", "08:-0:00.5", "08:30:-0"}) {
+        check(syslog, "Mar 10 " + clock, "Mar 10 08:30:00.5", "invalid time token");
+        check(journal, "Tue 2026-03-10 " + clock + " UTC", "Tue 2026-03-10 08:30:00 -0000",
+              "invalid time token");
+    }
+    for (const std::string zone : {"+-000", "+00-0", "--0:00", "+00:-0"}) {
+        check(journal, "Tue 2026-03-10 08:30:00 " + zone, "Tue 2026-03-10 07:00:00 -01:30",
+              "invalid timezone token");
+    }
+    for (const std::string date : {"-001-03-10", "2026--0-10", "2026-03--0"}) {
+        check(journal, "Tue " + date + " 08:30:00 UTC", "Tue 2026-03-10 10:00:00 +0130",
+              "invalid journalctl date token");
+    }
+}
+
 void test_stream_recovery() {
     const loglens::AuthLogParser parser({loglens::InputMode::SyslogLegacy, 2026});
     std::istringstream input(line_for("Mar", "1") + '\n' + line_for("Mar", "257")
@@ -110,8 +151,9 @@ int main() {
     try {
         test_day_domain();
         test_calendar_controls();
+        test_timestamp_digit_fields();
         test_stream_recovery();
-        std::cout << checked << " day-token cases and one three-line recovery stream passed\n";
+        std::cout << checked << " day-token cases and timestamp recovery checks passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
