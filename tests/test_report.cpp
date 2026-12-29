@@ -548,9 +548,52 @@ void test_ssh_report_counts_are_complete_globally_and_per_host() {
     }
 }
 
+void test_warning_hosts_come_from_the_parsed_stream() {
+    for (const bool journal : {false, true}) {
+        const auto mode = journal ? loglens::InputMode::JournalctlShortFull : loglens::InputMode::SyslogLegacy;
+        const std::string prefix = journal ? "Tue 2026-03-10 08:11:22 UTC " : "Mar 10 08:11:22 ";
+        const std::string invalid = journal ? "Tue 2026-03-10 30:11:22 UTC " : "Mar 10 30:11:22 ";
+        std::istringstream input(
+            prefix + "example-host-a sshd[11]: Accepted password for user-a from 203.0.113.5 port 50101 ssh2\n\n"
+            + prefix + "example-host-b sshd[22]: unsupported synthetic message\n"
+            + prefix + "example-host-b no-delimiter\n"
+            + invalid + "example-host-c sshd[33]: unparsed\n");
+        const auto parsed = loglens::AuthLogParser({mode, 2026}).parse_stream(input);
+        expect(parsed.events.size() == 1 && parsed.warnings.size() == 3, "unexpected warning fixture counts");
+        expect(parsed.warnings[0].line_number == 3 && parsed.warnings[2].line_number == 5,
+               "blank lines must retain their original position");
+
+        expect(parsed.warnings[0].hostname == "example-host-b" && parsed.warnings[1].hostname == "example-host-b",
+               "unsupported messages and missing delimiters must retain a valid header");
+        expect(parsed.warnings[2].hostname.empty(), "invalid timestamp received a host attribution");
+
+        loglens::ReportData data;
+        data.parse_metadata = parsed.metadata;
+        data.parser_quality = parsed.quality;
+        data.events = parsed.events;
+        data.warnings = parsed.warnings;
+        // An in-memory stream has no backing file. A replaced file must not change attribution either.
+        for (const auto& path : {std::filesystem::path{}, asset_path("noisy_auth_sample.log")}) {
+            data.input_path = path;
+            const auto markdown = loglens::render_markdown_report(data);
+            const auto json = loglens::render_json_report(data);
+            expect(markdown.find("| example-host-b | 0 | 0 | 2 |") != std::string::npos,
+                   "expected two warnings for the warning-only host");
+            const auto host = json.find("\"hostname\": \"example-host-b\"");
+            expect(host != std::string::npos && json.find("\"warning_count\": 2", host) != std::string::npos,
+                   "JSON must preserve the warning-only host");
+            expect(json.find("\"hostname\": \"example-host-c\"") == std::string::npos,
+                   "an invalid timestamp must not create a host");
+            expect(json.find("\"warning_count\": 3") != std::string::npos,
+                   "unattributed warnings must remain in the global total");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_warning_hosts_come_from_the_parsed_stream();
     test_ssh_report_counts_are_complete_globally_and_per_host();
     test_privilege_auth_events_remain_visible_without_findings();
     test_noisy_auth_report_json_keeps_unsupported_lines_visible();

@@ -16,6 +16,32 @@
 namespace loglens {
 namespace {
 
+parser_internal::HandlerResult parse_record(const ParserConfig& config,
+                                            std::string_view line,
+                                            std::size_t line_number) {
+    auto result = parser_internal::parse_source_envelope(config, line, line_number);
+    if (result.matched && result.event.has_value()) {
+        auto source = std::move(*result.event);
+        result = parser_internal::dispatch_program(source);
+        // Validate the field actually emitted by the selected handler. Opaque
+        // usernames and command arguments must not be scanned as IP metadata.
+        if (result.event.has_value()) {
+            if (!result.event->source_ip.empty()) {
+                if (auto failure = parser_internal::classify_source_ip_failure(*result.event)) {
+                    result = std::move(*failure);
+                }
+            }
+        } else if (auto failure = parser_internal::classify_source_ip_failure(source)) {
+            // Preserve malformed-source telemetry for unsupported messages.
+            result = std::move(*failure);
+        }
+        if (!result.event.has_value()) {
+            result.warning_hostname = std::move(source.hostname);
+        }
+    }
+    return result;
+}
+
 void set_failure(std::string* error,
                  ParserFailureCategory* category,
                  const parser_internal::HandlerResult& result) {
@@ -83,24 +109,7 @@ std::optional<Event> AuthLogParser::parse_line(std::string_view line,
         *category = ParserFailureCategory::KnownProgramUnknownMessage;
     }
 
-    auto result = parser_internal::parse_source_envelope(config_, line, line_number);
-    if (result.matched && result.event.has_value()) {
-        const auto source = std::move(*result.event);
-        result = parser_internal::dispatch_program(source);
-        // Validate the field actually emitted by the selected handler. Opaque
-        // usernames and command arguments must not be scanned as IP metadata.
-        if (result.event.has_value()) {
-            if (!result.event->source_ip.empty()) {
-                if (auto failure = parser_internal::classify_source_ip_failure(*result.event)) {
-                    result = std::move(*failure);
-                }
-            }
-        } else if (auto failure = parser_internal::classify_source_ip_failure(source)) {
-            // Preserve malformed-source telemetry for unsupported messages.
-            result = std::move(*failure);
-        }
-    }
-
+    auto result = parse_record(config_, line, line_number);
     if (!result.matched || !result.event.has_value()) {
         set_failure(error, category, result);
         return std::nullopt;
@@ -139,19 +148,20 @@ ParseReport AuthLogParser::parse_stream(std::istream& input) const {
 
         ++result.quality.total_lines;
 
-        std::string error;
-        ParserFailureCategory category = ParserFailureCategory::KnownProgramUnknownMessage;
-        auto event = parse_line(line, line_number, &error, &category);
-        if (event.has_value()) {
-            result.events.push_back(std::move(*event));
+        auto record = parse_record(config_, line, line_number);
+        if (record.matched && record.event.has_value()) {
+            result.events.push_back(std::move(*record.event));
             ++result.quality.parsed_lines;
             continue;
         }
 
-        const auto reason = error.empty() ? "unrecognized line" : error;
-        result.warnings.push_back(ParseWarning{line_number, reason, category});
+        const auto category = record.failure_category;
+        if (record.reason.empty()) {
+            record.reason = "unrecognized line";
+        }
+        result.warnings.push_back({line_number, std::move(record.reason), category, std::move(record.warning_hostname)});
         ++result.quality.unparsed_lines;
-        ++unknown_pattern_counts[parser_internal::extract_unknown_pattern_key(reason)];
+        ++unknown_pattern_counts[parser_internal::extract_unknown_pattern_key(result.warnings.back().reason)];
         auto& category_count = failure_category_counts[to_string(category)];
         category_count.first = category;
         ++category_count.second;
