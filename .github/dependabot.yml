@@ -5,6 +5,16 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 3
+    # The analyze step reads version-specific configuration written by init.
+    groups:
+      codeql:
+        applies-to: "version-updates"
+        patterns:
+          - "github/codeql-action/*"
+      codeql-security:
+        applies-to: "security-updates"
+        patterns:
+          - "github/codeql-action/*"
     commit-message:
       prefix: "chore"
       include: "scope"
