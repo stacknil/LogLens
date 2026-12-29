@@ -187,7 +187,11 @@ The CSV schema is intentionally small and stable:
 - `findings.csv`: `rule`, `subject_kind`, `subject`, `event_count`, `window_start`, `window_end`, `usernames`, `summary`
 - `warnings.csv`: `kind`, `line_number`, `category`, `message`
 
-Without `--csv`, LogLens does not create, overwrite, or delete any existing CSV files in the output directory.
+Use a separate file for each report. LogLens checks existing destinations before
+opening any report. If one points to the log, configuration, or another report,
+the command fails and leaves those files unchanged. Existing regular files can
+be reused. Directories, dangling links and other non-regular destinations fail
+the check. Without `--csv`, existing CSV files are preserved.
 
 Formula-like CSV text fields are neutralized with a leading single quote so spreadsheet tools treat them as text.
 For multi-host inputs, the Markdown and JSON reports include per-host summaries.

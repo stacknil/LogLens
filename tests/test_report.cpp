@@ -342,6 +342,46 @@ void test_write_reports_preserves_existing_csv_when_csv_is_disabled() {
     std::filesystem::remove_all(output_directory);
 }
 
+void test_reports_reject_aliased_destinations_before_writing() {
+    const auto directory = std::filesystem::current_path() / "report_alias_test";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto json = directory / "report.json";
+    const auto csv = directory / "warnings.csv";
+    const auto markdown = directory / "report.md";
+    std::ofstream(json) << "previous report";
+    std::filesystem::create_hard_link(json, csv);
+    for (const bool emit_csv : {false, true}) {
+        bool rejected = false;
+        try {
+            loglens::write_reports(make_report_data(), directory, emit_csv);
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        expect(rejected, "expected aliased report files to be rejected");
+        expect(!std::filesystem::exists(markdown), "a later conflict wrote an earlier report");
+        expect(read_file(json) == "previous report" && read_file(csv) == "previous report",
+               "an aliased report was overwritten");
+    }
+
+    std::filesystem::remove(csv);
+#ifndef _WIN32
+    // Neither target exists yet. Writing Markdown first would make the link resolve.
+    std::filesystem::create_symlink(markdown.filename(), csv);
+    bool rejected = false;
+    try {
+        loglens::write_reports(make_report_data(), directory, true);
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    expect(rejected && !std::filesystem::exists(markdown), "expected a dangling output link to fail early");
+    std::filesystem::remove(csv);
+#endif
+    loglens::write_reports(make_report_data(), directory, true);
+    expect(read_file(json) != "previous report", "distinct output paths must remain reusable");
+    std::filesystem::remove_all(directory);
+}
+
 void test_write_reports_reports_csv_write_failure() {
     const auto output_directory = std::filesystem::current_path() / "report_csv_write_failure_test";
     std::filesystem::remove_all(output_directory);
@@ -567,6 +607,7 @@ int main() {
     test_write_reports_writes_default_report_files();
     test_write_reports_fails_when_output_path_is_file();
     test_write_reports_preserves_existing_csv_when_csv_is_disabled();
+    test_reports_reject_aliased_destinations_before_writing();
     test_write_reports_reports_csv_write_failure();
     return 0;
 }
