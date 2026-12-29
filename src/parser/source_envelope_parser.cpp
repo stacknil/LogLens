@@ -35,7 +35,9 @@ HandlerResult parse_program_and_message(std::string_view remaining, Event event)
     const auto fallback_delimiter = remaining.find(':');
     const auto split_position = delimiter != std::string_view::npos ? delimiter : fallback_delimiter;
     if (split_position == std::string_view::npos) {
-        return failed_event(ParserFailureCategory::UnknownProgram, "missing program/message delimiter");
+        auto failure = failed_event(ParserFailureCategory::UnknownProgram, "missing program/message delimiter");
+        failure.warning_hostname = std::move(event.hostname);
+        return failure;
     }
 
     const auto tag = remaining.substr(0, split_position);

@@ -190,7 +190,11 @@ The CSV schema is intentionally small and stable:
 Without `--csv`, LogLens does not create, overwrite, or delete any existing CSV files in the output directory.
 
 Formula-like CSV text fields are neutralized with a leading single quote so spreadsheet tools treat them as text.
-When an input spans multiple hostnames, both reports add compact host-level summaries without changing detector thresholds or introducing cross-host correlation logic.
+For multi-host inputs, the Markdown and JSON reports include per-host summaries.
+The parser records a warning's host only when the timestamp and hostname header
+was parsed successfully. Other warnings still count toward the global total.
+Rendering uses that snapshot, so a rotated file or a one-shot stream cannot
+change host attribution. The CLI still holds events and warnings in memory.
 Markdown table fields escape table separators, line breaks, and HTML-sensitive characters so unusual log tokens cannot break report layout.
 
 For the report artifact contract and golden fixture map, see [`docs/report-artifacts.md`](./docs/report-artifacts.md).
