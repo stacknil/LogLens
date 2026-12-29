@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #ifndef LOGLENS_VERSION
 #define LOGLENS_VERSION "unknown"
@@ -254,25 +255,25 @@ int main(int argc, char* argv[]) {
         const auto parser_config = resolve_parser_config(options, app_config);
 
         const loglens::AuthLogParser parser(parser_config);
-        const auto parsed = parser.parse_file(options.input_path);
+        auto parsed = parser.parse_file(options.input_path);
 
         const loglens::Detector detector(app_config.detector);
-        const auto findings = detector.analyze(parsed.events);
+        auto findings = detector.analyze(parsed.events);
 
         const loglens::ReportData report_data{
             options.input_path,
             parsed.metadata,
-            parsed.quality,
-            parsed.events,
-            findings,
-            parsed.warnings,
+            std::move(parsed.quality),
+            std::move(parsed.events),
+            std::move(findings),
+            std::move(parsed.warnings),
             app_config.detector.auth_signal_mappings};
 
-        loglens::write_reports(report_data, options.output_directory, options.emit_csv);
+        loglens::write_reports(report_data, options.output_directory, options.emit_csv, options.config_path);
 
-        std::cout << "Parsed events: " << parsed.events.size() << '\n';
-        std::cout << "Findings: " << findings.size() << '\n';
-        std::cout << "Warnings: " << parsed.warnings.size() << '\n';
+        std::cout << "Parsed events: " << report_data.events.size() << '\n';
+        std::cout << "Findings: " << report_data.findings.size() << '\n';
+        std::cout << "Warnings: " << report_data.warnings.size() << '\n';
         std::cout << "Markdown report: " << (options.output_directory / "report.md").string() << '\n';
         std::cout << "JSON report: " << (options.output_directory / "report.json").string() << '\n';
         if (options.emit_csv) {

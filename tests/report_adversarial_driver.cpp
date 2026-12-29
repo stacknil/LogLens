@@ -42,7 +42,6 @@ int main(int argc, char** argv) {
         }
         manifest << '\n';
         loglens::ReportData data;
-        // Empty path prevents the renderer from rereading unrelated input files.
         data.parse_metadata.assume_year = 2026;
         data.parser_quality.total_lines = 3;
         data.parser_quality.parsed_lines = 2;

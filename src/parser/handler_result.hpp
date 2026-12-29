@@ -13,6 +13,7 @@ struct HandlerResult {
     std::optional<Event> event;
     ParserFailureCategory failure_category = ParserFailureCategory::KnownProgramUnknownMessage;
     std::string reason;
+    std::string warning_hostname{};
 };
 
 inline HandlerResult matched_event(Event event) {

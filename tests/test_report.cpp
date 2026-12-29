@@ -342,6 +342,46 @@ void test_write_reports_preserves_existing_csv_when_csv_is_disabled() {
     std::filesystem::remove_all(output_directory);
 }
 
+void test_reports_reject_aliased_destinations_before_writing() {
+    const auto directory = std::filesystem::current_path() / "report_alias_test";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto json = directory / "report.json";
+    const auto csv = directory / "warnings.csv";
+    const auto markdown = directory / "report.md";
+    std::ofstream(json) << "previous report";
+    std::filesystem::create_hard_link(json, csv);
+    for (const bool emit_csv : {false, true}) {
+        bool rejected = false;
+        try {
+            loglens::write_reports(make_report_data(), directory, emit_csv);
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        expect(rejected, "expected aliased report files to be rejected");
+        expect(!std::filesystem::exists(markdown), "a later conflict wrote an earlier report");
+        expect(read_file(json) == "previous report" && read_file(csv) == "previous report",
+               "an aliased report was overwritten");
+    }
+
+    std::filesystem::remove(csv);
+#ifndef _WIN32
+    // Neither target exists yet. Writing Markdown first would make the link resolve.
+    std::filesystem::create_symlink(markdown.filename(), csv);
+    bool rejected = false;
+    try {
+        loglens::write_reports(make_report_data(), directory, true);
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    expect(rejected && !std::filesystem::exists(markdown), "expected a dangling output link to fail early");
+    std::filesystem::remove(csv);
+#endif
+    loglens::write_reports(make_report_data(), directory, true);
+    expect(read_file(json) != "previous report", "distinct output paths must remain reusable");
+    std::filesystem::remove_all(directory);
+}
+
 void test_write_reports_reports_csv_write_failure() {
     const auto output_directory = std::filesystem::current_path() / "report_csv_write_failure_test";
     std::filesystem::remove_all(output_directory);
@@ -508,9 +548,52 @@ void test_ssh_report_counts_are_complete_globally_and_per_host() {
     }
 }
 
+void test_warning_hosts_come_from_the_parsed_stream() {
+    for (const bool journal : {false, true}) {
+        const auto mode = journal ? loglens::InputMode::JournalctlShortFull : loglens::InputMode::SyslogLegacy;
+        const std::string prefix = journal ? "Tue 2026-03-10 08:11:22 UTC " : "Mar 10 08:11:22 ";
+        const std::string invalid = journal ? "Tue 2026-03-10 30:11:22 UTC " : "Mar 10 30:11:22 ";
+        std::istringstream input(
+            prefix + "example-host-a sshd[11]: Accepted password for user-a from 203.0.113.5 port 50101 ssh2\n\n"
+            + prefix + "example-host-b sshd[22]: unsupported synthetic message\n"
+            + prefix + "example-host-b no-delimiter\n"
+            + invalid + "example-host-c sshd[33]: unparsed\n");
+        const auto parsed = loglens::AuthLogParser({mode, 2026}).parse_stream(input);
+        expect(parsed.events.size() == 1 && parsed.warnings.size() == 3, "unexpected warning fixture counts");
+        expect(parsed.warnings[0].line_number == 3 && parsed.warnings[2].line_number == 5,
+               "blank lines must retain their original position");
+
+        expect(parsed.warnings[0].hostname == "example-host-b" && parsed.warnings[1].hostname == "example-host-b",
+               "unsupported messages and missing delimiters must retain a valid header");
+        expect(parsed.warnings[2].hostname.empty(), "invalid timestamp received a host attribution");
+
+        loglens::ReportData data;
+        data.parse_metadata = parsed.metadata;
+        data.parser_quality = parsed.quality;
+        data.events = parsed.events;
+        data.warnings = parsed.warnings;
+        // An in-memory stream has no backing file. A replaced file must not change attribution either.
+        for (const auto& path : {std::filesystem::path{}, asset_path("noisy_auth_sample.log")}) {
+            data.input_path = path;
+            const auto markdown = loglens::render_markdown_report(data);
+            const auto json = loglens::render_json_report(data);
+            expect(markdown.find("| example-host-b | 0 | 0 | 2 |") != std::string::npos,
+                   "expected two warnings for the warning-only host");
+            const auto host = json.find("\"hostname\": \"example-host-b\"");
+            expect(host != std::string::npos && json.find("\"warning_count\": 2", host) != std::string::npos,
+                   "JSON must preserve the warning-only host");
+            expect(json.find("\"hostname\": \"example-host-c\"") == std::string::npos,
+                   "an invalid timestamp must not create a host");
+            expect(json.find("\"warning_count\": 3") != std::string::npos,
+                   "unattributed warnings must remain in the global total");
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
+    test_warning_hosts_come_from_the_parsed_stream();
     test_ssh_report_counts_are_complete_globally_and_per_host();
     test_privilege_auth_events_remain_visible_without_findings();
     test_noisy_auth_report_json_keeps_unsupported_lines_visible();
@@ -524,6 +607,7 @@ int main() {
     test_write_reports_writes_default_report_files();
     test_write_reports_fails_when_output_path_is_file();
     test_write_reports_preserves_existing_csv_when_csv_is_disabled();
+    test_reports_reject_aliased_destinations_before_writing();
     test_write_reports_reports_csv_write_failure();
     return 0;
 }
