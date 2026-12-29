@@ -7,7 +7,7 @@ C++20 defensive log analysis CLI for Linux authentication logs, with parser cove
 
 It parses `auth.log` / `secure`-style syslog input and `journalctl --output=short-full`-style input, normalizes authentication evidence, applies configurable rule-based detections, and emits deterministic Markdown and JSON reports, with optional CSV exports for findings and warnings.
 
-The latest release, [LogLens v0.7.1](https://github.com/stacknil/LogLens/releases/tag/v0.7.1), speeds up multi-user detection when one source targets many distinct usernames. [Reproduce the CLI comparison](docs/performance-envelope.md#multi-user-window-selection).
+[LogLens v0.7.2](https://github.com/stacknil/LogLens/releases/tag/v0.7.2) speeds up multi-host reports, keeps warning counts tied to the original input stream and checks report paths before writing. [Run the multi-host benchmark](docs/performance-envelope.md#multi-host-summaries) or [reproduce the v0.7.1 detector comparison](docs/performance-envelope.md#multi-user-window-selection).
 
 ## Parser qualification
 
