@@ -180,3 +180,22 @@ Small timing differences in the controls are sensitive to startup and host load.
 For 4,096 distinct users the six baseline runs took 1,014–1,036 ms and the
 candidate runs took 9.77–10.65 ms. All reports matched byte for byte within
 each input case. The result applies to this synthetic workload.
+
+## Multi-host summaries
+
+For the host attribution comparison, build the baseline from `2cd6808` and
+the candidate from the checkout containing this section. Use the Release
+flags above and run the benchmark from the candidate checkout with a fresh
+output directory.
+
+```bash
+python3 scripts/benchmark-multi-user.py --host-summaries \
+  --baseline ../baseline/loglens --candidate ../candidate/loglens \
+  --output ../host-results
+```
+
+This adds 18 cases at 5,000, 10,000 and 20,000 lines. Each workload runs with
+one host and two hosts. Compare one finding, many source addresses and many
+usernames separately. The single-host cases skip host attribution. The script
+checks all four reports byte for byte before recording wall time and peak RSS
+in `results.json`.
