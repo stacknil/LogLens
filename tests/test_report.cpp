@@ -548,6 +548,64 @@ void test_ssh_report_counts_are_complete_globally_and_per_host() {
     }
 }
 
+void test_host_findings_respect_time_subject_and_signal_mapping() {
+    using loglens::EventType;
+    using loglens::FindingType;
+    loglens::ReportData data;
+    const std::string ip = "203.0.113.5";
+    auto add = [&](int minute, std::string host, std::string user, EventType type) {
+        loglens::Event event;
+        event.timestamp = timestamp_at_minute(minute);
+        event.hostname = host;
+        event.username = user;
+        event.source_ip = ip;
+        event.event_type = type;
+        event.line_number = data.events.size() + 1;
+        data.events.push_back(event);
+    };
+    add(4, "example-b", "second", EventType::SshFailedPassword);
+    add(1, "example-c", "first", EventType::SshFailedPassword);
+    add(2, "example-a", "first", EventType::SshFailedPassword);
+    add(3, "example-a", "first", EventType::SshFailedPassword);
+    add(3, "example-c", "other", EventType::PamAuthFailure);
+    add(5, "example-c", "second", EventType::SshFailedPassword);
+    add(4, "example-d", ip, EventType::SudoCommand);
+    add(4, "example-e", "first", EventType::SshInvalidUser);
+    data.auth_signal_mappings.ssh_invalid_user = {false, false};
+
+    loglens::Finding finding;
+    finding.first_seen = timestamp_at_minute(2);
+    finding.last_seen = timestamp_at_minute(4);
+    finding.subject = ip;
+    finding.type = FindingType::BruteForce;
+    data.findings.push_back(finding);
+    finding.type = FindingType::SudoBurst;
+    data.findings.push_back(finding);
+    finding.type = FindingType::MultiUserProbing;
+    finding.usernames = {"second", "first"};
+    data.findings.push_back(finding);
+
+    const auto markdown = loglens::render_markdown_report(data);
+    for (const auto* row : {"| example-a | 2 | 2 | 0 |", "| example-b | 1 | 2 | 0 |",
+                            "| example-c | 3 | 0 | 0 |", "| example-d | 1 | 1 | 0 |",
+                            "| example-e | 1 | 0 | 0 |"}) {
+        expect(markdown.find(row) != std::string::npos, row);
+    }
+    data.findings.back().usernames.clear();
+    expect(loglens::render_markdown_report(data).find("| example-c | 3 | 1 | 0 |") != std::string::npos,
+           "a finding without a username filter must include all matching attempts");
+
+    // Another episode of the same subject can have a disjoint set of hosts.
+    finding.type = FindingType::BruteForce;
+    finding.first_seen = finding.last_seen = timestamp_at_minute(5);
+    data.findings.push_back(finding);
+    const auto episodes = loglens::render_markdown_report(data);
+    expect(episodes.find("| example-c | 3 | 2 | 0 |") != std::string::npos,
+           "the second episode should reach the host at its inclusive endpoint");
+    expect(episodes.find("| example-a | 2 | 2 | 0 |") != std::string::npos,
+           "the second episode should not count hosts from the first");
+}
+
 void test_warning_hosts_come_from_the_parsed_stream() {
     for (const bool journal : {false, true}) {
         const auto mode = journal ? loglens::InputMode::JournalctlShortFull : loglens::InputMode::SyslogLegacy;
@@ -593,6 +651,7 @@ void test_warning_hosts_come_from_the_parsed_stream() {
 }  // namespace
 
 int main() {
+    test_host_findings_respect_time_subject_and_signal_mapping();
     test_warning_hosts_come_from_the_parsed_stream();
     test_ssh_report_counts_are_complete_globally_and_per_host();
     test_privilege_auth_events_remain_visible_without_findings();

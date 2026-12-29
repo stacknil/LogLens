@@ -422,27 +422,16 @@ std::size_t total_input_lines(const ParserQualityMetrics& quality) {
     return quality.total_lines + quality.skipped_blank_lines;
 }
 
-bool is_matching_finding_signal(const Finding& finding, const AuthSignal& signal) {
-    if (signal.timestamp < finding.first_seen || signal.timestamp > finding.last_seen) {
-        return false;
-    }
-
+bool is_matching_finding_signal(const Finding& finding,
+                                const AuthSignal& signal,
+                                const std::unordered_set<std::string_view>& usernames) {
     switch (finding.type) {
     case FindingType::BruteForce:
         return signal.counts_as_terminal_auth_failure
             && signal.source_ip == finding.subject;
     case FindingType::MultiUserProbing:
-        if (!signal.counts_as_attempt_evidence || signal.source_ip != finding.subject) {
-            return false;
-        }
-        if (finding.usernames.empty()) {
-            return true;
-        }
-        return std::find(
-                   finding.usernames.begin(),
-                   finding.usernames.end(),
-                   signal.username)
-            != finding.usernames.end();
+        return signal.counts_as_attempt_evidence && signal.source_ip == finding.subject
+            && (usernames.empty() || usernames.contains(signal.username));
     case FindingType::SudoBurst:
         return signal.counts_as_sudo_burst_evidence
             && signal.username == finding.subject;
@@ -463,10 +452,39 @@ void count_host_findings(const ReportData& data, std::unordered_map<std::string,
     }
 
     const auto signals = build_auth_signals(data.events, data.auth_signal_mappings);
+    // Group by the same subject as the detector. A username can look like an
+    // address, so the rule-specific matching checks still apply within a group.
+    std::unordered_map<std::string_view, std::vector<const AuthSignal*>> by_subject;
     for (const auto& finding : data.findings) {
+        by_subject.try_emplace(finding.subject);
+    }
+    for (const auto& signal : signals) {
+        if (!signal.counts_as_terminal_auth_failure && !signal.counts_as_attempt_evidence
+            && !signal.counts_as_sudo_burst_evidence) {
+            continue;
+        }
+        const auto& subject = signal.counts_as_sudo_burst_evidence ? signal.username : signal.source_ip;
+        if (const auto bucket = by_subject.find(subject); bucket != by_subject.end()) {
+            bucket->second.push_back(&signal);
+        }
+    }
+    for (auto& [subject, group] : by_subject) {
+        if (!std::ranges::is_sorted(group, {}, &AuthSignal::timestamp)) {
+            std::ranges::sort(group, {}, &AuthSignal::timestamp);
+        }
+    }
+
+    for (const auto& finding : data.findings) {
+        const auto& group = by_subject.at(finding.subject);
+        std::unordered_set<std::string_view> usernames;
+        if (finding.type == FindingType::MultiUserProbing) {
+            usernames.insert(finding.usernames.begin(), finding.usernames.end());
+        }
         std::unordered_set<std::string> matching_hosts;
-        for (const auto& signal : signals) {
-            if (!is_matching_finding_signal(finding, signal)) {
+        auto it = std::ranges::lower_bound(group, finding.first_seen, {}, &AuthSignal::timestamp);
+        for (; it != group.end() && (*it)->timestamp <= finding.last_seen; ++it) {
+            const auto& signal = **it;
+            if (!is_matching_finding_signal(finding, signal, usernames)) {
                 continue;
             }
 
